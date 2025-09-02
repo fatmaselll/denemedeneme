@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title style="background-color: rgb(52, 206, 206) color #db14ad";>Çay Bardaklarından Kaç! ☕🫖</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    body {
+      /* Koyu, kaliteli degrade arka plan */
+      background: linear-gradient(135deg, #42aadf 0%, #db14ad 100%);
+      min-height: 100vh;
+    }
+    canvas { border-radius: 1rem; border: 1px solid #fecdd3; }
+  </style>
+</head>
+<body class="min-h-screen flex flex-col items-center justify-start p-4 gap-4">
+  <h1 class="text-2xl font-bold text-rose-700" style="font-weight: 900;">Çay Bardaklarından Kaç!☕</h1>
+  
+  <div class="w-full max-w-4xl bg-white rounded-2xl shadow-lg p-4" style="background-color: #c52ba1;">
+    <canvas id="game" width="800" height="500" class="w-full h-auto"></canvas>
+    <div class="mt-3 flex flex-wrap gap-2">
+      <button id="startBtn" class="px-4 py-2 bg-rose-600 text-white rounded-xl shadow hover:brightness-110">Başlat & Müzik Çal</button>
+      <button id="pauseBtn" class="px-4 py-2 bg-slate-800 text-white rounded-xl shadow disabled:opacity-50">Duraklat</button>
+    </div>
+    <div class="mt-4 grid md:grid-cols-2 gap-3 text-sm">
+      <div>
+        <label class="font-semibold">Kafa Fotoğrafı (PNG/JPG)</label>
+        <input type="file" id="imgUpload" accept="image/*" class="block w-full mt-1" width="80px">
+      </div>
+      <div>
+        <label class="font-semibold">Türk Halk Müziği (MP3)</label>
+        <input type="file" id="audioUpload" accept="audio/*" class="block w-full mt-1">
+      </div>
+    </div>
+    <p class="mt-3 text-slate-600 text-xs">Yön tuşları veya WASD ile hareket et. Dokunmatik ekranda parmağınla sürükleyebilirsin. Çay bardaklarına çarpma! 😺</p>
+  </div>
+
+  <script>
+    const canvas = document.getElementById("game");
+    const ctx = canvas.getContext("2d");
+    const startBtn = document.getElementById("startBtn");
+    const pauseBtn = document.getElementById("pauseBtn");
+    const imgUpload = document.getElementById("imgUpload");
+    const audioUpload = document.getElementById("audioUpload");
+
+    let running = false, paused = false;
+    let score = 0, highScore = 0;
+    let player = {x:400,y:250,r:50,speed:4};
+    let enemies = [];
+    let keys = {};
+    let lastTime = 0;
+    let spawnTimer = 0;
+    let img = null;
+    let audio = null;
+
+    // Foto yükleme
+    imgUpload.addEventListener("change", e=>{
+      const f = e.target.files[0];
+      if (f) {
+        img = new Image();
+        img.src = URL.createObjectURL(f);
+      }
+    });
+
+    // Müzik yükleme
+    audioUpload.addEventListener("change", e=>{
+      const f = e.target.files[0];
+      if (f) {
+        audio = new Audio(URL.createObjectURL(f));
+        audio.loop = true;
+      }
+    });
+
+    // Tuş kontrol
+    window.addEventListener("keydown", e=>{ keys[e.key.toLowerCase()] = true; });
+    window.addEventListener("keyup", e=>{ keys[e.key.toLowerCase()] = false; });
+
+    // Başlat
+    startBtn.onclick = ()=>{
+      enemies = [];
+      player.x = canvas.width/2;
+      player.y = canvas.height/2;
+      score = 0;
+      running = true;
+      paused = false;
+      lastTime = 0;
+      if(audio){ audio.currentTime=0; audio.play(); }
+    };
+
+    // Duraklat
+    pauseBtn.onclick = ()=>{
+      if(!running) return;
+      paused = !paused;
+      if(audio){ paused ? audio.pause() : audio.play(); }
+    };
+
+    // Düşman yarat
+    function spawnEnemy(){
+      const side = Math.floor(Math.random()*4);
+      let x,y;
+      if(side===0){x=-10;y=Math.random()*canvas.height;}
+      else if(side===1){x=canvas.width+10;y=Math.random()*canvas.height;}
+      else if(side===2){x=Math.random()*canvas.width;y=-10;}
+      else{x=Math.random()*canvas.width;y=canvas.height+10;}
+      const ang = Math.random()*Math.PI*2;
+      // Hız artırıldı: 1.5 + Math.random()*2.2
+      const sp = 4.5 + Math.random()*5;
+      enemies.push({x,y,vx:Math.cos(ang)*sp,vy:Math.sin(ang)*sp});
+    }
+
+    // Çizimler
+    function drawPlayer(){
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(player.x,player.y,player.r,0,Math.PI*2);
+      ctx.clip();
+      if(img) ctx.drawImage(img,player.x-player.r,player.y-player.r,player.r*2,player.r*2);
+      else {
+        ctx.fillStyle="#fecdd3";
+        ctx.fillRect(player.x-player.r,player.y-player.r,player.r*2,player.r*2);
+        ctx.fillStyle="#000";ctx.fillText("😊",player.x-10,player.y+7);
+      }
+      ctx.restore();
+      ctx.strokeStyle="#334155";ctx.stroke();
+    }
+
+    // Demlik çizimi (profesyonel ve renkli)
+    function drawTea(x, y) {
+      ctx.save();
+      ctx.translate(x, y);
+      ctx.scale(1.1, 1.1);
+
+      // Gölge
+      ctx.beginPath();
+      ctx.ellipse(0, 28, 22, 8, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#0006";
+      ctx.globalAlpha = 0.25;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Gövde (beyaz porselen)
+      ctx.beginPath();
+      ctx.ellipse(0, 8, 18, 20, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#f8fafc";
+      ctx.strokeStyle = "#cbd5e1";
+      ctx.lineWidth = 2.5;
+      ctx.fill();
+      ctx.stroke();
+
+      // Çay (demli)
+      ctx.beginPath();
+      ctx.ellipse(0, 0, 13, 7, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#be123c";
+      ctx.globalAlpha = 0.85;
+      ctx.fill();
+      ctx.globalAlpha = 1;
+
+      // Kapak
+      ctx.beginPath();
+      ctx.ellipse(0, -14, 13, 6, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "#e2e8f0";
+      ctx.strokeStyle = "#64748b";
+      ctx.lineWidth = 2;
+      ctx.fill();
+      ctx.stroke();
+
+      // Kapak topuzu
+      ctx.beginPath();
+      ctx.arc(0, -19, 3, 0, Math.PI * 2);
+      ctx.fillStyle = "#64748b";
+      ctx.fill();
+
+      // Sap
+      ctx.beginPath();
+      ctx.arc(-18, 8, 10, Math.PI * 0.5, Math.PI * 1.5, true);
+      ctx.strokeStyle = "#64748b";
+      ctx.lineWidth = 3;
+      ctx.globalAlpha = 0.7;
+      ctx.stroke();
+      ctx.globalAlpha = 1;
+
+      // Ağız (demliğin ucu)
+      ctx.save();
+      ctx.translate(18, 6);
+      ctx.rotate(0.2);
+      ctx.beginPath();
+      ctx.moveTo(0, 0);
+      ctx.quadraticCurveTo(10, -2, 13, -12);
+      ctx.quadraticCurveTo(12, -2, 0, 0);
+      ctx.closePath();
+      ctx.fillStyle = "#e2e8f0";
+      ctx.strokeStyle = "#64748b";
+      ctx.lineWidth = 2;
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+
+      // Hafif buhar efekti
+      for (let i = 0; i < 2; i++) {
+        ctx.beginPath();
+        ctx.moveTo(7 + i * 4, -20 - i * 8);
+        ctx.bezierCurveTo(10 + i * 4, -28 - i * 8, 12 + i * 4, -36 - i * 8, 8 + i * 4, -44 - i * 8);
+        ctx.strokeStyle = "#fbbf24";
+        ctx.globalAlpha = 0.4;
+        ctx.lineWidth = 1.2;
+        ctx.stroke();
+        ctx.globalAlpha = 1;
+      }
+
+      ctx.restore();
+    }
+
+    // Touch/mobil desteği için değişkenler
+    let touchStart = null;
+
+    // Touch başlat
+    canvas.addEventListener("touchstart", e => {
+      if (e.touches.length === 1) {
+        touchStart = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+      }
+    });
+
+    // Touch hareket
+    canvas.addEventListener("touchmove", e => {
+      if (touchStart && e.touches.length === 1) {
+        const rect = canvas.getBoundingClientRect();
+        const touch = e.touches[0];
+        // Canvas koordinatlarına çevir
+        const x = (touch.clientX - rect.left) * (canvas.width / rect.width);
+        const y = (touch.clientY - rect.top) * (canvas.height / rect.height);
+        player.x = Math.max(player.r, Math.min(canvas.width - player.r, x));
+        player.y = Math.max(player.r, Math.min(canvas.height - player.r, y));
+        e.preventDefault();
+      }
+    }, { passive: false });
+
+    canvas.addEventListener("touchend", e => {
+      touchStart = null;
+    });
+
+    // Oyun döngüsü
+    function loop(t){
+      requestAnimationFrame(loop);
+      if(!running) return;
+      const dt = (t-lastTime)||16;
+      if(paused){
+        // Duraklatıldığında sadece skor/rekoru göster
+        ctx.clearRect(0,0,canvas.width,canvas.height);
+        ctx.fillStyle="#000";
+        ctx.font = "24px sans-serif";
+        ctx.fillText("Duraklatıldı", canvas.width/2-60, canvas.height/2-20);
+        ctx.font = "18px sans-serif";
+        ctx.fillText("Puan: "+score.toFixed(2), canvas.width/2-40, canvas.height/2+10);
+        ctx.fillText("Rekor: "+highScore.toFixed(2), canvas.width/2-40, canvas.height/2+35);
+        lastTime=t;
+        return;
+      }
+      lastTime=t;
+
+      // hareket
+      let vx=0,vy=0;
+      if(keys["arrowleft"]||keys["a"])vx-=1;
+      if(keys["arrowright"]||keys["d"])vx+=1;
+      if(keys["arrowup"]||keys["w"])vy-=1;
+      if(keys["arrowdown"]||keys["s"])vy+=1;
+      const len=Math.hypot(vx,vy)||1;
+      player.x+=vx/len*player.speed;
+      player.y+=vy/len*player.speed;
+      player.x=Math.max(player.r,Math.min(canvas.width-player.r,player.x));
+      player.y=Math.max(player.r,Math.min(canvas.height-player.r,player.y));
+
+      // düşman
+      spawnTimer-=dt;
+  if(spawnTimer<=0){ spawnEnemy(); spawnTimer=400; }
+      for(const e of enemies){
+        e.x+=e.vx; e.y+=e.vy;
+        if(Math.hypot(player.x-e.x,player.y-e.y)<player.r+14){
+          running=false;
+          if(audio) audio.pause();
+          highScore=Math.max(highScore,score);
+          alert("Yakaladılar! Skor: "+score.toFixed(2)+" sn Rekor: "+highScore.toFixed(2));
+        }
+      }
+
+      score+=dt/1000;
+
+      // çizim
+      ctx.clearRect(0,0,canvas.width,canvas.height);
+      enemies.forEach(e=>drawTea(e.x,e.y));
+      drawPlayer();
+      ctx.fillStyle="#000";ctx.fillText("Puan: "+score.toFixed(2),10,20);
+      ctx.fillText("Rekor: "+highScore.toFixed(2),10,40);
+    }
+    loop();
+  </script>
+</body>
+</html>
